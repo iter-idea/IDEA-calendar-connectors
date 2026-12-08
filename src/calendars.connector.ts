@@ -1,6 +1,16 @@
 import { each } from 'async';
 import { Calendar, Appointment, AppointmentAttendance } from 'idea-toolbox';
 
+/**
+ * The OAuth client of the external service. What isn't given is read from the environment (e.g.
+ * `GOOGLE_CLIENT_SECRET`); prefer giving the secret, read from a secrets store: whoever can read a function's
+ * configuration reads its environment too.
+ */
+export interface CalendarsConnectorCredentials {
+  clientId?: string;
+  clientSecret?: string;
+}
+
 export abstract class CalendarsConnector {
   /**
    * The access token used to perform API requests.
@@ -16,9 +26,12 @@ export abstract class CalendarsConnector {
   };
 
   /**
-   * Initialise the connector with a dynamoDB instance to use and the prefix for RESPONSE_URI.
+   * Initialise the connector with a dynamoDB instance to use and, optionally, the OAuth client of the service.
    */
-  constructor(protected dynamoDB: any) {}
+  constructor(
+    protected dynamoDB: any,
+    protected credentials: CalendarsConnectorCredentials = {}
+  ) {}
 
   /**
    * Connect the calendar with its external link.

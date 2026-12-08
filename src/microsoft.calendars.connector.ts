@@ -17,6 +17,7 @@ import {
 } from 'idea-toolbox';
 
 import { CalendarsConnector } from './calendars.connector';
+import { HTTP } from './http';
 
 ///
 /// CONSTANTS, ENVIRONMENT VARIABLES, HANDLER
@@ -40,6 +41,13 @@ const BASE_URL_MICROSOFT_API = 'https://graph.microsoft.com/v1.0/';
 ///
 
 export class MicrosoftCalendarsConnector extends CalendarsConnector {
+  protected get clientId(): string {
+    return this.credentials?.clientId ?? MICROSOFT_CLIENT_ID;
+  }
+  protected get clientSecret(): string {
+    return this.credentials?.clientSecret ?? MICROSOFT_CLIENT_SECRET;
+  }
+
   getAccessToken(calendar: Calendar, force?: boolean): Promise<string> {
     return new Promise((resolve, reject) => {
       if (this.token && !force) return resolve(this.token);
@@ -48,9 +56,9 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
         .get({ TableName: this.TABLES.calendarsTokens, Key: { calendarId: calendar.calendarId } })
         .then((calToken: any) => {
           // request an access token, to make API requests
-          Axios.post(
+          HTTP.post(
             'https://login.microsoftonline.com/common/oauth2/v2.0/token',
-            `client_id=${MICROSOFT_CLIENT_ID}&client_secret=${MICROSOFT_CLIENT_SECRET}&scope=${MICROSOFT_API_SCOPE}` +
+            `client_id=${this.clientId}&client_secret=${this.clientSecret}&scope=${MICROSOFT_API_SCOPE}` +
               `&refresh_token=${String(calToken.token)}&grant_type=refresh_token`,
             { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
           )
@@ -81,9 +89,9 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
     return new Promise((resolve, reject) => {
       // send the code provided to validate it and to receive the tokens
       const redirectURI = projectURL.concat('/', MICROSOFT_REDIRECT_URI);
-      Axios.post(
+      HTTP.post(
         'https://login.microsoftonline.com/common/oauth2/v2.0/token',
-        `client_id=${MICROSOFT_CLIENT_ID}&client_secret=${MICROSOFT_CLIENT_SECRET}&scope=${MICROSOFT_API_SCOPE}` +
+        `client_id=${this.clientId}&client_secret=${this.clientSecret}&scope=${MICROSOFT_API_SCOPE}` +
           `&code=${code}&grant_type=authorization_code&redirect_uri=${redirectURI}`,
         { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
       )
@@ -113,7 +121,7 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
         .then(token => {
           // get the external calendar details
           const url = BASE_URL_MICROSOFT_API.concat(`me/calendars/${calendar.external.calendarId}`);
-          Axios.get(url, { headers: { Authorization: token } })
+          HTTP.get(url, { headers: { Authorization: token } })
             .then((res: Axios.AxiosResponse) => {
               const extCal: any = res.data;
               // update the resource with the external calendar configuration
@@ -126,7 +134,7 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
               if (!calendar.color) calendar.color = extCal.color === 'auto' ? DEFAULT_CALENDAR_COLOR : extCal.color;
               // get the email the user used to register to the service
               const urlProfile = BASE_URL_MICROSOFT_API.concat('me');
-              Axios.get(urlProfile, { headers: { Authorization: 'Bearer '.concat(token) } })
+              HTTP.get(urlProfile, { headers: { Authorization: 'Bearer '.concat(token) } })
                 .then((p: Axios.AxiosResponse) => {
                   const profile = p.data;
                   // add the service email to the external info; useful for managing event invitations
@@ -159,7 +167,7 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
               `&endDateTime=${END_OF_TIME}`
             );
           // run the request
-          Axios.get(url, {
+          HTTP.get(url, {
             headers: { Authorization: token, Prefer: `odata.maxpagesize=${MICROSOFT_SYNC_MAX_RESULTS}` }
           })
             .then((res: Axios.AxiosResponse) => {
@@ -315,7 +323,7 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
           const url = BASE_URL_MICROSOFT_API.concat(
             `me/calendars/${calendar.external.calendarId}/events/${appointmentId}`
           );
-          Axios.get(url, { headers: { Authorization: token } })
+          HTTP.get(url, { headers: { Authorization: token } })
             .then((res: Axios.AxiosResponse) => resolve(this.convertAppointmentFromExternal(res.data, calendar)))
             .catch((err: Error) => reject(err));
         })
@@ -331,7 +339,7 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
           const app = this.convertAppointmentToExternal(appointment);
           // request the creation of the new appointment
           const url = BASE_URL_MICROSOFT_API.concat(`me/calendars/${calendar.external.calendarId}/events`);
-          Axios.post(url, app, { headers: { Authorization: token } })
+          HTTP.post(url, app, { headers: { Authorization: token } })
             .then((res: Axios.AxiosResponse) => resolve(this.convertAppointmentFromExternal(res.data, calendar)))
             .catch((err: Error) => {
               console.error('POST APPOINTMENT', err);
@@ -350,7 +358,7 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
           const app = this.convertAppointmentToExternal(appointment);
           // request the edit of the appointment
           const url = BASE_URL_MICROSOFT_API.concat(`me/events/${appointment.appointmentId}`);
-          Axios.patch(url, app, { headers: { Authorization: token } })
+          HTTP.patch(url, app, { headers: { Authorization: token } })
             .then(() => resolve())
             .catch((err: Error) => {
               console.error('PUT APPOINTMENT', err);
@@ -367,7 +375,7 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
         .then(token => {
           // request the creation of the new appointment
           const url = BASE_URL_MICROSOFT_API.concat(`me/events/${appointmentId}`);
-          Axios.delete(url, { headers: { Authorization: token } })
+          HTTP.delete(url, { headers: { Authorization: token } })
             .then(() => resolve())
             .catch((err: Error) => {
               console.error('DELETE APPOINTMENT', err);
@@ -393,7 +401,7 @@ export class MicrosoftCalendarsConnector extends CalendarsConnector {
           // calculate the request URL based on the attendance
           const reqURL = this.getRequestURLByAttendance(attendance, appointment.appointmentId);
           // request the edit of the appointment
-          Axios.post(reqURL, { sendResponse: true }, { headers: { Authorization: 'Bearer '.concat(token) } })
+          HTTP.post(reqURL, { sendResponse: true }, { headers: { Authorization: 'Bearer '.concat(token) } })
             .then(() => resolve())
             .catch((err: Error) => {
               console.error('PATCH APPOINTMENT', err);

@@ -15,6 +15,7 @@ import {
   ExternalCalendarPermissions
 } from 'idea-toolbox';
 import { CalendarsConnector } from './calendars.connector';
+import { HTTP } from './http';
 
 ///
 /// CONSTANTS, ENVIRONMENT VARIABLES, HANDLER
@@ -34,6 +35,13 @@ const BASE_URL_GOOGLE_API = 'https://www.googleapis.com/';
 ///
 
 export class GoogleCalendarsConnector extends CalendarsConnector {
+  protected get clientId(): string {
+    return this.credentials?.clientId ?? GOOGLE_CLIENT_ID;
+  }
+  protected get clientSecret(): string {
+    return this.credentials?.clientSecret ?? GOOGLE_CLIENT_SECRET;
+  }
+
   getAccessToken(calendar: Calendar, force?: boolean): Promise<string> {
     return new Promise((resolve, reject) => {
       if (this.token && !force) return resolve(this.token);
@@ -44,13 +52,13 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
           // request an access token, to make API requests
           const url = BASE_URL_GOOGLE_API.concat(
             'oauth2/v4/token',
-            `?client_id=${GOOGLE_CLIENT_ID}`,
-            `&client_secret=${GOOGLE_CLIENT_SECRET}`,
+            `?client_id=${this.clientId}`,
+            `&client_secret=${this.clientSecret}`,
             `&scope=${GOOGLE_API_SCOPE}`,
             `&refresh_token=${String(calToken.token)}`,
             '&grant_type=refresh_token'
           );
-          Axios.post(url, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+          HTTP.post(url, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
             .then((res: Axios.AxiosResponse) => {
               const refreshToken: string = res.data.refresh_token;
               const accessToken: string = res.data.access_token;
@@ -79,14 +87,14 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
       // send the code provided to validate it and to receive the tokens
       const url = BASE_URL_GOOGLE_API.concat(
         'oauth2/v4/token',
-        `?client_id=${GOOGLE_CLIENT_ID}`,
-        `&client_secret=${GOOGLE_CLIENT_SECRET}`,
+        `?client_id=${this.clientId}`,
+        `&client_secret=${this.clientSecret}`,
         `&scope=${GOOGLE_API_SCOPE}`,
         `&code=${code}`,
         '&grant_type=authorization_code',
         `&redirect_uri=${projectURL.concat('/', GOOGLE_REDIRECT_URI)}`
       );
-      Axios.post(url, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+      HTTP.post(url, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
         .then((res: Axios.AxiosResponse) => {
           const refreshToken: string = res.data.refresh_token;
           // get the calendar
@@ -113,7 +121,7 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
         .then(token => {
           // get the external calendar details
           const url = BASE_URL_GOOGLE_API.concat(`calendar/v3/users/me/calendarList/${calendar.external.calendarId}`);
-          Axios.get(url, { headers: { Authorization: 'Bearer '.concat(token) } })
+          HTTP.get(url, { headers: { Authorization: 'Bearer '.concat(token) } })
             .then((res: Axios.AxiosResponse) => {
               const extCal: any = res.data;
               // update the resource with the external calendar configuration
@@ -136,7 +144,7 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
               }
               // get the email the user used to register to the service
               const urlProfile = BASE_URL_GOOGLE_API.concat('oauth2/v1/userinfo');
-              Axios.get(urlProfile, { headers: { Authorization: 'Bearer '.concat(token) } })
+              HTTP.get(urlProfile, { headers: { Authorization: 'Bearer '.concat(token) } })
                 .then((p: Axios.AxiosResponse) => {
                   const profile = p.data;
                   // add the service email to the external info; useful for managing event invitations
@@ -172,7 +180,7 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
           // if the pageBookmark is set it means we are synchronising another page of the same sync window
           if (calendar.external.pageBookmark) url = url.concat('&pageToken=', calendar.external.pageBookmark);
           // run the request
-          Axios.get(url, { headers: { Authorization: 'Bearer '.concat(token) } })
+          HTTP.get(url, { headers: { Authorization: 'Bearer '.concat(token) } })
             .then((res: Axios.AxiosResponse) => {
               // if there was data to sync, update the sync bookmark
               // -> nextPageToken: there is more data; nextSyncToken: there was data but after this run it's up to date
@@ -224,7 +232,7 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
             })
             .catch((err: any) => {
               // Google has a specific code to force a full sync, when necessary
-              if (err && err.response && err.response.status === 410) {
+              if (err?.status === 410) {
                 // reset the syncBookmark to force a full sync at the next request
                 calendar.external.syncBookmark = null;
                 calendar.external.pageBookmark = null;
@@ -248,7 +256,7 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
           const url = BASE_URL_GOOGLE_API.concat(
             `calendar/v3/calendars/${calendar.external.calendarId}/events/${appointmentId}`
           );
-          Axios.get(url, { headers: { Authorization: 'Bearer '.concat(token) } })
+          HTTP.get(url, { headers: { Authorization: 'Bearer '.concat(token) } })
             .then((res: Axios.AxiosResponse) => {
               if (res.data.status === 'cancelled') reject(new Error('EVENT_IS_CANCELLED'));
               else resolve(this.convertAppointmentFromExternal(res.data, calendar));
@@ -267,7 +275,7 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
           const app = this.convertAppointmentToExternal(appointment);
           // request the creation of the new appointment
           const url = BASE_URL_GOOGLE_API.concat(`calendar/v3/calendars/${calendar.external.calendarId}/events`);
-          Axios.post(url, app, { headers: { Authorization: 'Bearer '.concat(token) } })
+          HTTP.post(url, app, { headers: { Authorization: 'Bearer '.concat(token) } })
             .then((res: Axios.AxiosResponse) => resolve(this.convertAppointmentFromExternal(res.data, calendar)))
             .catch((err: Error) => {
               console.error('POST APPOINTMENT', err);
@@ -290,7 +298,7 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
             `calendar/v3/calendars/${calendar.external.calendarId}/events/${id}`,
             '?sendUpdates=all'
           );
-          Axios.patch(url, app, { headers: { Authorization: 'Bearer '.concat(token) } })
+          HTTP.patch(url, app, { headers: { Authorization: 'Bearer '.concat(token) } })
             .then(() => resolve())
             .catch((err: Error) => {
               console.error('PUT APPOINTMENT', err);
@@ -309,7 +317,7 @@ export class GoogleCalendarsConnector extends CalendarsConnector {
           const url = BASE_URL_GOOGLE_API.concat(
             `calendar/v3/calendars/${calendar.external.calendarId}/events/${appointmentId}`
           );
-          Axios.delete(url, { headers: { Authorization: 'Bearer '.concat(token) } })
+          HTTP.delete(url, { headers: { Authorization: 'Bearer '.concat(token) } })
             .then(() => resolve())
             .catch((err: Error) => {
               console.error('DELETE APPOINTMENT', err);
